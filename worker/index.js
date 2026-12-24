@@ -1,5 +1,6 @@
 const ALLOWED_ORIGIN = 'https://starflowgroup-cmd.github.io';
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
+const MAX_BODY_BYTES = 8192;
 
 function jsonResponse(body, status, origin) {
     const headers = {
@@ -15,6 +16,38 @@ function jsonResponse(body, status, origin) {
     }
 
     return new Response(JSON.stringify(body), { status, headers });
+}
+
+async function readJsonBody(request) {
+    const reader = request.body?.getReader();
+    if (!reader) {
+        throw new SyntaxError('Missing request body');
+    }
+
+    const chunks = [];
+    let length = 0;
+    while (true) {
+        const { done, value } = await reader.read();
+        if (done) {
+            break;
+        }
+
+        length += value.byteLength;
+        if (length > MAX_BODY_BYTES) {
+            await reader.cancel();
+            throw new RangeError('Request body too large');
+        }
+        chunks.push(value);
+    }
+
+    const bytes = new Uint8Array(length);
+    let offset = 0;
+    for (const chunk of chunks) {
+        bytes.set(chunk, offset);
+        offset += chunk.byteLength;
+    }
+
+    return JSON.parse(new TextDecoder().decode(bytes));
 }
 
 export default {
@@ -51,9 +84,14 @@ export default {
 
         let payload;
         try {
-            payload = await request.json();
-        } catch {
-            return jsonResponse({ error: 'Invalid JSON request' }, 400, origin);
+            payload = await readJsonBody(request);
+        } catch (error) {
+            const tooLarge = error instanceof RangeError;
+            return jsonResponse(
+                { error: tooLarge ? 'Request body too large' : 'Invalid JSON request' },
+                tooLarge ? 413 : 400,
+                origin
+            );
         }
 
         if (!payload || typeof payload !== 'object' || Array.isArray(payload) ||
@@ -73,6 +111,7 @@ export default {
                 },
                 body: JSON.stringify({
                     model: 'openrouter/free',
+                    max_tokens: 300,
                     messages: [
                         {
                             role: 'system',

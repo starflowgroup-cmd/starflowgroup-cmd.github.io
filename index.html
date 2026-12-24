@@ -405,7 +405,10 @@
                 container.scrollTop = container.scrollHeight;
                 typeText(messageDiv.querySelector('.typing-text'), text, 10);
             } else {
-                messageDiv.innerHTML = text + '<span class="chat-message-time">' + time + '</span>';
+                const timeElement = document.createElement('span');
+                timeElement.className = 'chat-message-time';
+                timeElement.textContent = time;
+                messageDiv.append(document.createTextNode(text), timeElement);
                 container.appendChild(messageDiv);
                 container.scrollTop = container.scrollHeight;
             }
